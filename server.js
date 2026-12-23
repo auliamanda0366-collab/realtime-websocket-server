@@ -1,3 +1,4 @@
+
 const WebSocket = require('ws');
 const express = require('express');
 const http = require('http');
@@ -5,18 +6,21 @@ const http = require('http');
 const app = express();
 const server = http.createServer(app);
 
-// WebSocket Server murni
-const wss = new WebSocket.Server({ 
+app.use(express.json());
+
+// WebSocket Server
+const wss = new WebSocket.Server({
     server,
     path: '/'
 });
 
-// Simpan semua client yang terkoneksi
+// Menyimpan client yang terkoneksi
 const clients = new Set();
 
 wss.on('connection', (ws) => {
-    console.log('Client connected. Total:', clients.size + 1);
     clients.add(ws);
+
+    console.log('Client connected. Total:', clients.size);
 
     ws.on('close', () => {
         clients.delete(ws);
@@ -28,15 +32,34 @@ wss.on('connection', (ws) => {
     });
 });
 
+// Endpoint pengecekan server
+app.get('/health', (req, res) => {
+    res.json({
+        success: true,
+        message: 'PINJAMBU WebSocket Server aktif',
+        connectedClients: clients.size
+    });
+});
+
 // Endpoint untuk PHP mengirim notifikasi
-app.use(express.json());
 app.post('/notify', (req, res) => {
     const { event, data } = req.body;
 
-    const message = JSON.stringify({ event, data });
+    if (!event) {
+        return res.status(400).json({
+            success: false,
+            message: 'Event wajib diisi'
+        });
+    }
 
-    // Broadcast ke semua client
+    const message = JSON.stringify({
+        event,
+        data: data || {},
+        timestamp: new Date().toISOString()
+    });
+
     let sentCount = 0;
+
     clients.forEach((client) => {
         if (client.readyState === WebSocket.OPEN) {
             client.send(message);
@@ -44,12 +67,21 @@ app.post('/notify', (req, res) => {
         }
     });
 
-    console.log(`Broadcasted "${event}" to ${sentCount} clients`);
-    res.json({ success: true, sentTo: sentCount });
+    console.log(
+        `Broadcasted "${event}" to ${sentCount} clients`
+    );
+
+    res.json({
+        success: true,
+        event,
+        sentTo: sentCount
+    });
 });
 
-const PORT = 3000;
+// Menjalankan server
+const PORT = process.env.PORT || 3000;
+
 server.listen(PORT, () => {
-    console.log(`Pure WebSocket server running on ws://localhost:${PORT}`);
-    console.log(`HTTP notify endpoint: http://localhost:${PORT}/notify`);
+    console.log(`WebSocket Server: ws://localhost:${PORT}`);
+    console.log(`HTTP Notify: http://localhost:${PORT}/notify`);
 });
